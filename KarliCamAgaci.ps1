@@ -28,7 +28,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
@@ -41,17 +41,13 @@ public class Flake {
 }
 
 public class TreeWindow : Window {
-    const double W = 320, H = 430, CX = 160;
-    const double GroundY = 390, GroundRX = 128, GroundRY = 20;
+    const double W = 190, H = 250, CX = 95;
+    const double TopY = 14, BaseY = 194, TrunkBottom = 220;
+    const double GroundY = 224, GroundRX = 86, GroundRY = 10;
 
     Canvas canvas;
     Random rnd = new Random();
     List<Flake> flakes = new List<Flake>();
-    List<Ellipse> lights = new List<Ellipse>();
-    List<double> lightPhase = new List<double>();
-    List<double> lightSpeed = new List<double>();
-    ScaleTransform starScale;
-    DropShadowEffect starGlow;
     DispatcherTimer timer;
     Brush flakeBrush;
     double t, wind;
@@ -82,14 +78,14 @@ public class TreeWindow : Window {
 
         RadialGradientBrush fb = new RadialGradientBrush();
         fb.GradientStops.Add(new GradientStop(Colors.White, 0));
-        fb.GradientStops.Add(new GradientStop(Colors.White, 0.55));
+        fb.GradientStops.Add(new GradientStop(Colors.White, 0.5));
         fb.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1));
         fb.Freeze();
         flakeBrush = fb;
 
-        for (int i = 0; i < 45; i++) AddFlake(false);   // ağacın arkasındaki kar
-        BuildTree();
-        for (int i = 0; i < 60; i++) AddFlake(true);    // ağacın önündeki kar
+        for (int i = 0; i < 35; i++) AddFlake(false);   // ağacın arkasındaki kar
+        canvas.Children.Add(RenderTree());
+        for (int i = 0; i < 45; i++) AddFlake(true);    // ağacın önündeki kar
 
         BuildMenu();
         LoadSettings();
@@ -114,7 +110,7 @@ public class TreeWindow : Window {
     void AddFlake(bool front) {
         Flake f = new Flake();
         f.Front = front;
-        f.Size = front ? 2.5 + rnd.NextDouble() * 3.5 : 1.5 + rnd.NextDouble() * 2.0;
+        f.Size = front ? 1.6 + rnd.NextDouble() * 2.2 : 1.0 + rnd.NextDouble() * 1.3;
         f.BaseOpacity = front ? 0.85 + rnd.NextDouble() * 0.15 : 0.45 + rnd.NextDouble() * 0.3;
         Ellipse e = new Ellipse();
         e.Width = f.Size; e.Height = f.Size;
@@ -128,24 +124,23 @@ public class TreeWindow : Window {
 
     void ResetFlake(Flake f, bool initial) {
         f.BaseX = rnd.NextDouble() * W;
-        f.Y = initial ? rnd.NextDouble() * H : -10 - rnd.NextDouble() * 40;
-        f.Speed = (f.Front ? 0.9 : 0.5) + rnd.NextDouble() * 0.7 + f.Size * 0.12;
-        f.Amp = 4 + rnd.NextDouble() * 12;
+        f.Y = initial ? rnd.NextDouble() * H : -6 - rnd.NextDouble() * 30;
+        f.Speed = (f.Front ? 0.55 : 0.32) + rnd.NextDouble() * 0.45 + f.Size * 0.1;
+        f.Amp = 3 + rnd.NextDouble() * 7;
         f.Freq = 0.5 + rnd.NextDouble() * 1.2;
         f.Phase = rnd.NextDouble() * Math.PI * 2;
         f.Landed = false;
         f.E.Opacity = f.BaseOpacity;
         double dx = (f.BaseX - CX) / GroundRX;
         if (Math.Abs(dx) < 0.92)
-            f.StopY = GroundY - GroundRY * Math.Sqrt(1 - dx * dx) + 2 + rnd.NextDouble() * GroundRY * 1.5 - f.Size;
+            f.StopY = GroundY - GroundRY * Math.Sqrt(1 - dx * dx) + 1 + rnd.NextDouble() * GroundRY * 1.6 - f.Size;
         else
             f.StopY = H - f.Size;
     }
 
     void Tick(object s, EventArgs e) {
         t += 0.033;
-        wind = Math.Sin(t * 0.15) * 0.35 + Math.Sin(t * 0.37) * 0.15;
-
+        wind = Math.Sin(t * 0.15) * 0.22 + Math.Sin(t * 0.37) * 0.1;
         foreach (Flake f in flakes) {
             if (f.Landed) {
                 f.E.Opacity -= 0.01;
@@ -154,204 +149,156 @@ public class TreeWindow : Window {
             }
             f.Y += f.Speed;
             f.BaseX += wind * (f.Front ? 1.0 : 0.6);
-            if (f.BaseX < -20) f.BaseX += W + 40;
-            else if (f.BaseX > W + 20) f.BaseX -= W + 40;
-            double x = f.BaseX + f.Amp * Math.Sin(t * f.Freq + f.Phase);
-            Canvas.SetLeft(f.E, x);
+            if (f.BaseX < -12) f.BaseX += W + 24;
+            else if (f.BaseX > W + 12) f.BaseX -= W + 24;
+            Canvas.SetLeft(f.E, f.BaseX + f.Amp * Math.Sin(t * f.Freq + f.Phase));
             Canvas.SetTop(f.E, f.Y);
             if (f.Y >= f.StopY) f.Landed = true;
         }
-
-        for (int i = 0; i < lights.Count; i++) {
-            double v = 0.5 + 0.5 * Math.Sin(t * lightSpeed[i] + lightPhase[i]);
-            lights[i].Opacity = 0.3 + 0.7 * v;
-        }
-
-        double p = Math.Sin(t * 2.2);
-        starScale.ScaleX = 1 + 0.07 * p;
-        starScale.ScaleY = 1 + 0.07 * p;
-        starGlow.BlurRadius = 16 + 8 * p;
     }
 
-    // ---------- Ağaç ----------
-    static SolidColorBrush Solid(byte r, byte g, byte b) {
-        SolidColorBrush s = new SolidColorBrush(Color.FromRgb(r, g, b)); s.Freeze(); return s;
+    // ---------- Ağaç (bir kez çizilip resme dönüştürülür) ----------
+    Image RenderTree() {
+        DrawingVisual dv = new DrawingVisual();
+        using (DrawingContext dc = dv.RenderOpen()) DrawTree(dc);
+        const int S = 3; // keskin görünmesi için 3 kat çözünürlük
+        RenderTargetBitmap bmp = new RenderTargetBitmap((int)(W * S), (int)(H * S), 96 * S, 96 * S, PixelFormats.Pbgra32);
+        bmp.Render(dv);
+        bmp.Freeze();
+        Image img = new Image();
+        img.Source = bmp; img.Width = W; img.Height = H;
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        return img;
     }
 
-    void Add(UIElement el) { canvas.Children.Add(el); }
+    Random tr;
+    Pen[] needlePens;
+    Pen twigPen;
+    Brush snowBrush, snowShadow;
 
-    void BuildTree() {
-        // Gövde
-        Rectangle trunk = new Rectangle();
-        trunk.Width = 30; trunk.Height = 42; trunk.RadiusX = 3; trunk.RadiusY = 3;
-        trunk.Fill = new LinearGradientBrush(Color.FromRgb(120, 78, 45), Color.FromRgb(66, 40, 20), 0);
-        Canvas.SetLeft(trunk, CX - 15); Canvas.SetTop(trunk, 352);
-        Add(trunk);
+    static Brush Frozen(Brush b) { b.Freeze(); return b; }
 
-        // Yerdeki kar yığını
-        Ellipse ground = new Ellipse();
-        ground.Width = GroundRX * 2; ground.Height = GroundRY * 2 + 6;
-        ground.Fill = new LinearGradientBrush(Colors.White, Color.FromRgb(196, 214, 236), 90);
-        Canvas.SetLeft(ground, CX - GroundRX); Canvas.SetTop(ground, GroundY - GroundRY);
-        Add(ground);
-        Ellipse ground2 = new Ellipse();
-        ground2.Width = 90; ground2.Height = 22;
-        ground2.Fill = new LinearGradientBrush(Colors.White, Color.FromRgb(214, 228, 244), 90);
-        Canvas.SetLeft(ground2, CX - 110); Canvas.SetTop(ground2, GroundY - 18);
-        Add(ground2);
-        Ellipse ground3 = new Ellipse();
-        ground3.Width = 70; ground3.Height = 18;
-        ground3.Fill = new LinearGradientBrush(Colors.White, Color.FromRgb(214, 228, 244), 90);
-        Canvas.SetLeft(ground3, CX + 40); Canvas.SetTop(ground3, GroundY - 14);
-        Add(ground3);
-
-        double[] tops    = { 220, 160, 106, 60 };
-        double[] bottoms = { 360, 290, 220, 154 };
-        double[] hws     = { 124, 100, 78, 54 };
-        int[] lightCounts = { 6, 5, 4, 3 };
-        Color[] lc = {
-            Color.FromRgb(255, 77, 77), Color.FromRgb(255, 213, 74), Color.FromRgb(90, 176, 255),
-            Color.FromRgb(255, 122, 217), Color.FromRgb(170, 255, 160)
+    void DrawTree(DrawingContext dc) {
+        tr = new Random(11);
+        Color[] greens = {
+            Color.FromRgb(10, 32, 22), Color.FromRgb(14, 42, 28), Color.FromRgb(18, 52, 34), Color.FromRgb(23, 62, 40),
+            Color.FromRgb(29, 72, 46), Color.FromRgb(36, 84, 53), Color.FromRgb(45, 97, 61), Color.FromRgb(57, 112, 71)
         };
-        int ci = 0;
+        needlePens = new Pen[greens.Length];
+        for (int i = 0; i < greens.Length; i++) {
+            Pen p = new Pen(new SolidColorBrush(greens[i]), 0.75);
+            p.StartLineCap = PenLineCap.Round; p.EndLineCap = PenLineCap.Round;
+            p.Freeze();
+            needlePens[i] = p;
+        }
+        twigPen = new Pen(new SolidColorBrush(Color.FromRgb(48, 36, 24)), 0.7);
+        twigPen.Freeze();
 
-        for (int k = 0; k < 4; k++) {
-            double top = tops[k], bottom = bottoms[k], hw = hws[k], h = bottom - top;
+        RadialGradientBrush sb = new RadialGradientBrush();
+        sb.GradientOrigin = new Point(0.4, 0.3);
+        sb.GradientStops.Add(new GradientStop(Colors.White, 0));
+        sb.GradientStops.Add(new GradientStop(Color.FromRgb(246, 249, 253), 0.6));
+        sb.GradientStops.Add(new GradientStop(Color.FromRgb(214, 226, 240), 1));
+        snowBrush = Frozen(sb);
+        snowShadow = Frozen(new SolidColorBrush(Color.FromArgb(110, 120, 140, 170)));
 
-            Add(Tier(top, bottom, hw));
-            Add(SnowBand(top, bottom, hw));
-            AddTipSnow(top, bottom, hw);
+        // Yerdeki kar ve ağacın gölgesi
+        dc.DrawEllipse(Frozen(new LinearGradientBrush(Color.FromRgb(250, 252, 255), Color.FromRgb(196, 210, 230), 90)),
+            null, new Point(CX, GroundY), GroundRX, GroundRY);
+        RadialGradientBrush shade = new RadialGradientBrush(Color.FromArgb(90, 110, 130, 165), Color.FromArgb(0, 110, 130, 165));
+        dc.DrawEllipse(Frozen(shade), null, new Point(CX, GroundY - 2), 46, 7);
 
-            // Işıklar
-            double ly = bottom - 30;
-            double half = hw * (ly - top) / h * 0.78;
-            int n = lightCounts[k];
-            for (int i = 0; i < n; i++) {
-                double fx = n == 1 ? 0 : -1 + 2.0 * i / (n - 1);
-                double x = CX + half * fx;
-                double y = ly + 5 * (1 - fx * fx);
-                Color c = lc[ci % lc.Length]; ci++;
-                Ellipse l = new Ellipse();
-                l.Width = 8; l.Height = 8;
-                RadialGradientBrush lb = new RadialGradientBrush(Colors.White, c);
-                lb.GradientOrigin = new Point(0.35, 0.35);
-                l.Fill = lb;
-                DropShadowEffect g = new DropShadowEffect();
-                g.Color = c; g.ShadowDepth = 0; g.BlurRadius = 12; g.Opacity = 1;
-                l.Effect = g;
-                Canvas.SetLeft(l, x - 4); Canvas.SetTop(l, y - 4);
-                Add(l);
-                lights.Add(l);
-                lightPhase.Add(rnd.NextDouble() * Math.PI * 2);
-                lightSpeed.Add(1.2 + rnd.NextDouble() * 2.5);
+        // Gövde
+        StreamGeometry g = new StreamGeometry();
+        using (StreamGeometryContext c = g.Open()) {
+            c.BeginFigure(new Point(CX - 0.8, TopY + 8), true, true);
+            c.LineTo(new Point(CX + 0.8, TopY + 8), true, false);
+            c.LineTo(new Point(CX + 4.2, TrunkBottom), true, false);
+            c.LineTo(new Point(CX - 4.2, TrunkBottom), true, false);
+        }
+        g.Freeze();
+        dc.DrawGeometry(Frozen(new LinearGradientBrush(Color.FromRgb(104, 72, 46), Color.FromRgb(52, 34, 20), 0)), null, g);
+        dc.DrawEllipse(snowBrush, null, new Point(CX, TrunkBottom), 11, 3.5);
+
+        // Dal katları: alttan üste
+        int levels = 34;
+        for (int i = 0; i < levels; i++) {
+            double y0 = BaseY - (BaseY - TopY - 4) * i / (levels - 1.0) + (tr.NextDouble() - 0.5) * 2.5;
+            double fh = (y0 - TopY) / (BaseY - TopY);            // 0 tepe, 1 dip
+            double maxHalf = (5 + 66 * Math.Pow(Math.Max(0, fh), 0.92)) * (0.84 + tr.NextDouble() * 0.26);
+
+            // arka dallar (koyu), yan dallar, öndeki dallar (açık)
+            Branch(dc, y0, -0.55, maxHalf * 0.55, -2, fh, false, 0.3);
+            Branch(dc, y0,  0.05, maxHalf * 0.45, -2, fh, false, 0.3);
+            Branch(dc, y0,  0.55, maxHalf * 0.55, -2, fh, false, 0.3);
+            Branch(dc, y0, -0.78, maxHalf * 0.8, 0, fh, false, 0.6);
+            Branch(dc, y0,  0.78, maxHalf * 0.8, 0, fh, false, 0.6);
+            Branch(dc, y0, -(0.92 + tr.NextDouble() * 0.08), maxHalf * (0.88 + tr.NextDouble() * 0.14), 0, fh, false, 0.75);
+            Branch(dc, y0,  (0.92 + tr.NextDouble() * 0.08), maxHalf * (0.88 + tr.NextDouble() * 0.14), 0, fh, false, 0.75);
+            Branch(dc, y0, -0.3 - tr.NextDouble() * 0.1, maxHalf * 0.5, 1, fh, true, 0.85);
+            Branch(dc, y0,  0.3 + tr.NextDouble() * 0.1, maxHalf * 0.5, 1, fh, true, 0.85);
+        }
+
+        // Tepe filizi ve üstündeki kar
+        for (int k = 0; k < 14; k++) {
+            double y = TopY - 4 + k * 1.0;
+            double a = Math.PI / 2 + (k % 2 == 0 ? 1 : -1) * (0.5 + tr.NextDouble() * 0.5);
+            dc.DrawLine(needlePens[4 + tr.Next(3)], new Point(CX, y), new Point(CX + Math.Cos(a) * 3, y + Math.Sin(a) * 3));
+        }
+        dc.DrawEllipse(snowShadow, null, new Point(CX, TopY + 1.8), 3.2, 1.6);
+        dc.DrawEllipse(snowBrush, null, new Point(CX, TopY + 1), 3, 1.6);
+    }
+
+    void Branch(DrawingContext dc, double y0, double dir, double len, int shadeBase, double fh, bool front, double snowProb) {
+        double lx = dir * len;
+        double drop = len * (0.2 + 0.1 * tr.NextDouble()) + (front ? len * 0.18 : 0);
+        int steps = Math.Max(4, (int)(len / 2.0));
+        Point prev = new Point(CX, y0);
+        List<Point> pts = new List<Point>();
+
+        for (int k = 1; k <= steps; k++) {
+            double s = (double)k / steps;
+            double x = CX + lx * s;
+            double y = y0 + drop * (1.5 * s - 0.5 * s * s) + Math.Sin(s * 9 + y0) * 0.4;
+            Point p = new Point(x, y);
+            dc.DrawLine(twigPen, prev, p);
+            prev = p;
+            pts.Add(p);
+
+            double tx = lx, ty = drop * (1.5 - s);
+            double ta = Math.Atan2(ty, tx);
+            double nl = (1.8 + 2.4 * fh) * (1 - 0.3 * s) * (0.8 + 0.4 * tr.NextDouble());
+            int nn = 6;
+            for (int n = 0; n < nn; n++) {
+                double side = (n % 2 == 0) ? 1 : -1;
+                double a = ta + side * (0.5 + tr.NextDouble() * 0.8);
+                double ex = x + Math.Cos(a) * nl;
+                double ey = y + Math.Sin(a) * nl + nl * 0.45;   // iğneler hafifçe aşağı sarkar
+                int idx = 3 + shadeBase
+                        + (dir < -0.2 ? 1 : (dir > 0.2 ? -1 : 0))   // ışık soldan
+                        + (s > 0.65 ? 1 : 0)                        // uçlar daha açık
+                        + (fh < 0.35 ? 1 : 0)
+                        + tr.Next(-1, 2);
+                if (idx < 0) idx = 0; if (idx > 7) idx = 7;
+                dc.DrawLine(needlePens[idx], new Point(x, y), new Point(ex, ey));
             }
         }
 
-        // Tepedeki kar şapkası
-        double tt = tops[3], th = bottoms[3] - tops[3], thw = hws[3];
-        PointCollection cap = new PointCollection();
-        cap.Add(new Point(CX, tt - 2));
-        cap.Add(new Point(CX + thw * 0.34 + 2, tt + th * 0.34));
-        cap.Add(new Point(CX + thw * 0.18, tt + th * 0.30));
-        cap.Add(new Point(CX + thw * 0.05, tt + th * 0.37));
-        cap.Add(new Point(CX - thw * 0.10, tt + th * 0.29));
-        cap.Add(new Point(CX - thw * 0.24, tt + th * 0.36));
-        cap.Add(new Point(CX - thw * 0.34 - 2, tt + th * 0.34));
-        Polygon capP = new Polygon();
-        capP.Points = cap;
-        capP.Fill = new LinearGradientBrush(Colors.White, Color.FromRgb(214, 228, 244), 90);
-        capP.Stroke = Solid(244, 248, 252); capP.StrokeThickness = 1.5; capP.StrokeLineJoin = PenLineJoin.Round;
-        Add(capP);
-
-        // Yıldız
-        Polygon star = new Polygon();
-        PointCollection sp = new PointCollection();
-        for (int i = 0; i < 10; i++) {
-            double r = (i % 2 == 0) ? 19 : 8;
-            double a = -Math.PI / 2 + i * Math.PI / 5;
-            sp.Add(new Point(r * Math.Cos(a), r * Math.Sin(a)));
-        }
-        star.Points = sp;
-        RadialGradientBrush sb = new RadialGradientBrush(Color.FromRgb(255, 250, 200), Color.FromRgb(255, 185, 0));
-        star.Fill = sb;
-        star.Stroke = Solid(224, 150, 0); star.StrokeThickness = 1; star.StrokeLineJoin = PenLineJoin.Round;
-        starScale = new ScaleTransform(1, 1);
-        star.RenderTransform = starScale;
-        starGlow = new DropShadowEffect();
-        starGlow.Color = Color.FromRgb(255, 215, 80); starGlow.ShadowDepth = 0; starGlow.BlurRadius = 18; starGlow.Opacity = 1;
-        star.Effect = starGlow;
-        Canvas.SetLeft(star, CX); Canvas.SetTop(star, 52);
-        Add(star);
-    }
-
-    Polygon Tier(double top, double bottom, double hw) {
-        double h = bottom - top;
-        int n = 4;
-        PointCollection pts = new PointCollection();
-        pts.Add(new Point(CX, top));
-        for (int i = 1; i < n; i++) {            // sağ kenar (dallı)
-            double f = (double)i / n, y = top + h * f;
-            pts.Add(new Point(CX + hw * f + 4, y));
-            pts.Add(new Point(CX + hw * f - hw * 0.10, y + 2));
-        }
-        pts.Add(new Point(CX + hw, bottom));
-        pts.Add(new Point(CX + hw * 0.5, bottom + 4));
-        pts.Add(new Point(CX, bottom + 6));
-        pts.Add(new Point(CX - hw * 0.5, bottom + 4));
-        pts.Add(new Point(CX - hw, bottom));
-        for (int i = n - 1; i >= 1; i--) {       // sol kenar (dallı)
-            double f = (double)i / n, y = top + h * f;
-            pts.Add(new Point(CX - hw * f + hw * 0.10, y + 2));
-            pts.Add(new Point(CX - hw * f - 4, y));
-        }
-        Polygon p = new Polygon();
-        p.Points = pts;
-        p.Fill = new LinearGradientBrush(Color.FromRgb(48, 128, 72), Color.FromRgb(16, 66, 38), 0);
-        p.Stroke = Solid(12, 52, 30); p.StrokeThickness = 1; p.StrokeLineJoin = PenLineJoin.Round;
-        return p;
-    }
-
-    Polygon SnowBand(double top, double bottom, double hw) {
-        double h = bottom - top;
-        double yU = bottom - 14;
-        double hwU = hw * (yU - top) / h;
-        int N = 10;
-        PointCollection pts = new PointCollection();
-        for (int k = 0; k <= N; k++) {
-            double fx = -1 + 2.0 * k / N;
-            double x = CX + hwU * fx * 0.98;
-            double y = yU + ((k % 2 == 0) ? -2.5 : 1.5) + 1.5 * Math.Sin(k * 1.7);
-            if (k == 0 || k == N) y = yU + 2;
-            pts.Add(new Point(x, y));
-        }
-        pts.Add(new Point(CX + hw + 4, bottom + 1));
-        for (int k = N; k >= 0; k--) {
-            double fx = -1 + 2.0 * k / N;
-            double x = CX + hw * fx * 0.97;
-            double sag = 6 * (1 - fx * fx);
-            double drip = (k % 3 == 1) ? 6 : 0;
-            pts.Add(new Point(x, bottom + sag + 2 + drip));
-        }
-        pts.Add(new Point(CX - hw - 4, bottom + 1));
-        Polygon p = new Polygon();
-        p.Points = pts;
-        p.Fill = new LinearGradientBrush(Colors.White, Color.FromRgb(210, 225, 242), 90);
-        p.Stroke = Solid(244, 248, 252); p.StrokeThickness = 1.5; p.StrokeLineJoin = PenLineJoin.Round;
-        return p;
-    }
-
-    void AddTipSnow(double top, double bottom, double hw) {
-        double h = bottom - top;
-        for (int i = 1; i < 4; i++) {
-            double f = i / 4.0, y = top + h * f;
-            for (int s = -1; s <= 1; s += 2) {
-                Ellipse e = new Ellipse();
-                e.Width = 14; e.Height = 6;
-                e.Fill = new LinearGradientBrush(Colors.White, Color.FromRgb(214, 228, 244), 90);
-                double x = CX + s * (hw * f - 3);
-                Canvas.SetLeft(e, x - 7); Canvas.SetTop(e, y - 4);
-                Add(e);
-            }
+        // Dalın üstüne birikmiş kar
+        for (int k = 0; k < pts.Count; k++) {
+            double s = (double)(k + 1) / pts.Count;
+            if (s < 0.15 || tr.NextDouble() > snowProb) continue;
+            double w = (1.6 + 2.8 * tr.NextDouble()) * (1 - 0.35 * s) * (0.55 + 0.6 * fh);
+            if (w < 1.1) w = 1.1;
+            double h = w * (0.38 + tr.NextDouble() * 0.15);
+            Point p = pts[k];
+            double cy = p.Y - 1.0;
+            double ox = (tr.NextDouble() - 0.5) * w * 0.8;
+            double w2 = w * (0.5 + tr.NextDouble() * 0.4);
+            dc.DrawEllipse(snowShadow, null, new Point(p.X, cy + 0.7), w, h);
+            dc.DrawEllipse(snowShadow, null, new Point(p.X + ox, cy - h * 0.3 + 0.7), w2, h * 0.9);
+            dc.DrawEllipse(snowBrush, null, new Point(p.X, cy), w, h);
+            dc.DrawEllipse(snowBrush, null, new Point(p.X + ox, cy - h * 0.3), w2, h * 0.9);
         }
     }
 
@@ -443,12 +390,31 @@ public class TreeWindow : Window {
         app.Run(w);
         GC.KeepAlive(mx);
     }
+
+    // Önizleme için: ağacın resmini PNG olarak kaydeder
+    public static void SavePreview(string path) {
+        TreeWindow w = new TreeWindow("");
+        DrawingVisual dv = new DrawingVisual();
+        using (DrawingContext dc = dv.RenderOpen()) {
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(40, 60, 90)), null, new Rect(0, 0, W, H));
+            w.DrawTree(dc);
+        }
+        RenderTargetBitmap bmp = new RenderTargetBitmap((int)(W * 3), (int)(H * 3), 288, 288, PixelFormats.Pbgra32);
+        bmp.Render(dv);
+        PngBitmapEncoder enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(bmp));
+        using (FileStream fs = File.Create(path)) enc.Save(fs);
+    }
 }
 }
 '@
 
     Add-Type -TypeDefinition $code -ReferencedAssemblies $refs
-    [KarliCam.TreeWindow]::Run($launcher)
+    if ($args.Count -ge 2 -and $args[0] -eq '-onizleme') {
+        [KarliCam.TreeWindow]::SavePreview($args[1])
+    } else {
+        [KarliCam.TreeWindow]::Run($launcher)
+    }
 }
 catch {
     ("[{0}] {1}" -f (Get-Date), ($_ | Out-String)) | Out-File -FilePath $logFile -Append -Encoding utf8
