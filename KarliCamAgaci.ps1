@@ -98,6 +98,7 @@ public class TreeWindow : Window {
 
         for (int i = 0; i < 35; i++) AddFlake(false);   // ağacın arkasındaki kar
         canvas.Children.Add(RenderTree());
+        BuildGlints();
         BuildLights();
         for (int i = 0; i < 45; i++) AddFlake(true);    // ağacın önündeki kar
 
@@ -147,7 +148,7 @@ public class TreeWindow : Window {
         f.E.Opacity = f.BaseOpacity;
         double dx = (f.BaseX - CX) / GroundRX;
         if (Math.Abs(dx) < 0.92)
-            f.StopY = GroundY - GroundRY * Math.Sqrt(1 - dx * dx) + 1 + rnd.NextDouble() * GroundRY * 1.6 - f.Size;
+            f.StopY = GroundTop(f.BaseX) + rnd.NextDouble() * (GroundBottom(f.BaseX) - GroundTop(f.BaseX)) * 0.8 - f.Size * 0.5;
         else
             f.StopY = H - f.Size;
     }
@@ -168,6 +169,13 @@ public class TreeWindow : Window {
             Canvas.SetLeft(f.E, f.BaseX + f.Amp * Math.Sin(t * f.Freq + f.Phase));
             Canvas.SetTop(f.E, f.Y);
             if (f.Y >= f.StopY) f.Landed = true;
+        }
+
+        foreach (Glint gl in glints) {
+            gl.Life += 0.033 * gl.Speed;
+            double a = gl.Life < 1 ? Math.Sin(gl.Life * Math.PI) : 0;
+            gl.E.Opacity = a * a;
+            if (gl.Life > 1 + rnd.NextDouble() * 0.2 && rnd.NextDouble() < 0.02) PlaceGlint(gl);
         }
 
         // LED'ler: her 12 saniyede bir efekt değişir, geçişler yumuşak
@@ -321,13 +329,7 @@ public class TreeWindow : Window {
         snowBrush = Frozen(sb);
         snowShadow = Frozen(new SolidColorBrush(Color.FromArgb(110, 120, 140, 170)));
 
-        // Yerdeki kar ve ağacın gölgesi
-        dc.DrawEllipse(Frozen(new LinearGradientBrush(Color.FromRgb(250, 252, 255), Color.FromRgb(196, 210, 230), 90)),
-            null, new Point(CX, GroundY), GroundRX, GroundRY);
-        RadialGradientBrush shade = new RadialGradientBrush(Color.FromArgb(90, 110, 130, 165), Color.FromArgb(0, 110, 130, 165));
-        dc.DrawEllipse(Frozen(shade), null, new Point(CX, GroundY - 2), 46, 7);
-
-        // Gövde
+        // Gövde (alt kısmı kara gömülü kalır)
         StreamGeometry g = new StreamGeometry();
         using (StreamGeometryContext c = g.Open()) {
             c.BeginFigure(new Point(CX - 0.8, TopY + 8), true, true);
@@ -337,7 +339,7 @@ public class TreeWindow : Window {
         }
         g.Freeze();
         dc.DrawGeometry(Frozen(new LinearGradientBrush(Color.FromRgb(104, 72, 46), Color.FromRgb(52, 34, 20), 0)), null, g);
-        dc.DrawEllipse(snowBrush, null, new Point(CX, TrunkBottom), 11, 3.5);
+        DrawGround(dc);
 
         // Dal katları: alttan üste
         int levels = 34;
@@ -374,6 +376,136 @@ public class TreeWindow : Window {
         }
         dc.DrawEllipse(snowShadow, null, new Point(CX, TopY + 1.8), 3.2, 1.6);
         dc.DrawEllipse(snowBrush, null, new Point(CX, TopY + 1), 3, 1.6);
+    }
+
+    // ---------- Yerde biriken kar ----------
+    // Kar yığınının üst kenarı: dalgalı, gövdenin çevresinde kabarık
+    static double GroundTop(double x) {
+        double dx = (x - CX) / GroundRX;
+        if (Math.Abs(dx) >= 1) return GroundY;
+        double k = 1 - dx * dx;
+        double y = GroundY - GroundRY * Math.Pow(k, 0.6);
+        double noise = 1.1 * Math.Sin(x * 0.19 + 1.0) + 0.7 * Math.Sin(x * 0.43 + 2.3) + 0.35 * Math.Sin(x * 0.97 + 0.4);
+        double mound = 6.5 * Math.Exp(-Math.Pow((x - CX) / 15.0, 2));
+        double drift = 2.5 * Math.Exp(-Math.Pow((x - CX + 40) / 18.0, 2)) + 1.8 * Math.Exp(-Math.Pow((x - CX - 46) / 14.0, 2));
+        return y - (noise * k) - mound - drift * k;
+    }
+
+    static double GroundBottom(double x) {
+        double dx = (x - CX) / GroundRX;
+        if (Math.Abs(dx) >= 1) return GroundY;
+        return GroundY + GroundRY * 0.55 * Math.Sqrt(1 - dx * dx);
+    }
+
+    void DrawGround(DrawingContext dc) {
+        double x0 = CX - GroundRX, x1 = CX + GroundRX;
+        int n = 160;
+
+        StreamGeometry g = new StreamGeometry();
+        using (StreamGeometryContext c = g.Open()) {
+            c.BeginFigure(new Point(x0, GroundY), true, true);
+            for (int i = 1; i <= n; i++) { double x = x0 + (x1 - x0) * i / n; c.LineTo(new Point(x, GroundTop(x)), true, true); }
+            for (int i = n - 1; i >= 1; i--) { double x = x0 + (x1 - x0) * i / n; c.LineTo(new Point(x, GroundBottom(x)), true, true); }
+        }
+        g.Freeze();
+
+        // Kenarlar yumuşakça kaybolsun
+        LinearGradientBrush mask = new LinearGradientBrush();
+        mask.MappingMode = BrushMappingMode.Absolute;
+        mask.StartPoint = new Point(x0, 0); mask.EndPoint = new Point(x1, 0);
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 0));
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(255, 0, 0, 0), 0.16));
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(255, 0, 0, 0), 0.84));
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 1));
+        mask.Freeze();
+        dc.PushOpacityMask(mask);
+
+        // Kar gövdesi: üstü ışık alan beyaz, altı mavimsi gölge
+        LinearGradientBrush body = new LinearGradientBrush();
+        body.MappingMode = BrushMappingMode.Absolute;
+        body.StartPoint = new Point(0, GroundY - GroundRY - 7); body.EndPoint = new Point(0, GroundY + GroundRY * 0.6);
+        body.GradientStops.Add(new GradientStop(Color.FromRgb(255, 255, 255), 0));
+        body.GradientStops.Add(new GradientStop(Color.FromRgb(242, 246, 252), 0.5));
+        body.GradientStops.Add(new GradientStop(Color.FromRgb(196, 210, 230), 1));
+        dc.DrawGeometry(Frozen(body), null, g);
+
+        dc.PushClip(g);
+        // Soldan gelen ışık, sağda hafif gölge
+        RadialGradientBrush hi = new RadialGradientBrush(Color.FromArgb(150, 255, 255, 255), Color.FromArgb(0, 255, 255, 255));
+        dc.DrawEllipse(Frozen(hi), null, new Point(CX - 34, GroundY - 7), 40, 8);
+        RadialGradientBrush sh = new RadialGradientBrush(Color.FromArgb(70, 120, 140, 175), Color.FromArgb(0, 120, 140, 175));
+        dc.DrawEllipse(Frozen(sh), null, new Point(CX + 40, GroundY + 1), 42, 9);
+        // Ağacın kara düşen gölgesi
+        RadialGradientBrush ts = new RadialGradientBrush(Color.FromArgb(95, 105, 125, 160), Color.FromArgb(0, 105, 125, 160));
+        dc.DrawEllipse(Frozen(ts), null, new Point(CX + 6, GroundY - 3), 50, 7);
+
+        // Rüzgârın bıraktığı ince dalga izleri
+        Pen ripple = new Pen(Frozen(new SolidColorBrush(Color.FromArgb(45, 120, 140, 175))), 0.6);
+        ripple.StartLineCap = PenLineCap.Round; ripple.EndLineCap = PenLineCap.Round; ripple.Freeze();
+        double[][] rp = { new double[] { -70, -38, 3.5 }, new double[] { -55, -22, 6.5 }, new double[] { 22, 60, 4.0 }, new double[] { 38, 72, 7.0 }, new double[] { -20, 14, 9.0 } };
+        foreach (double[] r in rp) {
+            StreamGeometry rg = new StreamGeometry();
+            using (StreamGeometryContext c = rg.Open()) {
+                double xa = CX + r[0], xb = CX + r[1];
+                c.BeginFigure(new Point(xa, GroundTop(xa) + r[2]), false, false);
+                for (int i = 1; i <= 20; i++) {
+                    double x = xa + (xb - xa) * i / 20.0;
+                    c.LineTo(new Point(x, GroundTop(x) + r[2] + 0.6 * Math.Sin(i * 0.7)), true, true);
+                }
+            }
+            rg.Freeze();
+            dc.DrawGeometry(null, ripple, rg);
+        }
+        dc.Pop(); // clip
+
+        // Dallardan düşmüş küçük kar topakları
+        Random gr = new Random(5);
+        for (int i = 0; i < 9; i++) {
+            double x = CX + (gr.NextDouble() - 0.5) * 120;
+            double y = GroundTop(x) + 1.5 + gr.NextDouble() * 6;
+            double w = 1.6 + gr.NextDouble() * 2.6, h = w * (0.45 + gr.NextDouble() * 0.2);
+            dc.DrawEllipse(snowShadow, null, new Point(x + 0.3, y + 0.8), w, h);
+            dc.DrawEllipse(snowBrush, null, new Point(x, y), w, h);
+        }
+
+        // Karın üstündeki ince doku
+        for (int i = 0; i < 70; i++) {
+            double x = CX + (gr.NextDouble() - 0.5) * 2 * GroundRX * 0.9;
+            double yt = GroundTop(x), yb = GroundBottom(x);
+            double y = yt + 1 + gr.NextDouble() * Math.Max(0.5, yb - yt - 2);
+            byte a = (byte)(25 + gr.Next(35));
+            dc.DrawEllipse(Frozen(new SolidColorBrush(Color.FromArgb(a, 140, 160, 195))), null, new Point(x, y), 0.4 + gr.NextDouble() * 0.5, 0.25);
+        }
+        dc.Pop(); // mask
+    }
+
+    // Karın üstünde ara sıra parlayan pırıltılar
+    class Glint { public Ellipse E; public double Life, Speed; }
+    List<Glint> glints = new List<Glint>();
+
+    void BuildGlints() {
+        RadialGradientBrush b = new RadialGradientBrush();
+        b.GradientStops.Add(new GradientStop(Colors.White, 0));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb(200, 225, 240, 255), 0.3));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb(0, 225, 240, 255), 1));
+        b.Freeze();
+        for (int i = 0; i < 12; i++) {
+            Glint gl = new Glint();
+            gl.E = new Ellipse(); gl.E.Width = 3; gl.E.Height = 3; gl.E.Fill = b; gl.E.IsHitTestVisible = false; gl.E.Opacity = 0;
+            canvas.Children.Add(gl.E);
+            PlaceGlint(gl);
+            gl.Life = rnd.NextDouble() * 3;
+            glints.Add(gl);
+        }
+    }
+
+    void PlaceGlint(Glint gl) {
+        double x = CX + (rnd.NextDouble() - 0.5) * 2 * GroundRX * 0.75;
+        double yt = GroundTop(x), yb = GroundBottom(x);
+        double y = yt + 1 + rnd.NextDouble() * Math.Max(0.5, (yb - yt) * 0.7);
+        Canvas.SetLeft(gl.E, x - 1.5); Canvas.SetTop(gl.E, y - 1.5);
+        gl.Life = 0;
+        gl.Speed = 0.6 + rnd.NextDouble() * 1.2;
     }
 
     void Branch(DrawingContext dc, double y0, double dir, double len, int shadeBase, double fh, bool front, double snowProb) {
