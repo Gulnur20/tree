@@ -45,6 +45,18 @@ public class TreeWindow : Window {
     const double TopY = 14, BaseY = 194, TrunkBottom = 220;
     const double GroundY = 224, GroundRX = 86, GroundRY = 10;
 
+    const double SCALE = 0.8;   // ağacın ekrandaki boyutu
+
+    class Light { public Ellipse Halo, Core; public double Phase, Speed, Depth, Spark; public int Idx; }
+    struct GP { public double X, Y, Depth; public bool IsLight; }
+    List<Light> lights = new List<Light>();
+    int lightMode = 0;          // 0 sıcak beyaz, 1 renkli, 2 kapalı
+    MenuItem[] lightItems;
+    static readonly Color[] MultiColors = {
+        Color.FromRgb(255, 60, 50), Color.FromRgb(255, 175, 40), Color.FromRgb(60, 230, 110),
+        Color.FromRgb(70, 150, 255), Color.FromRgb(240, 80, 220)
+    };
+
     Canvas canvas;
     Random rnd = new Random();
     List<Flake> flakes = new List<Flake>();
@@ -69,11 +81,12 @@ public class TreeWindow : Window {
         Background = Brushes.Transparent;
         ShowInTaskbar = false;
         ResizeMode = ResizeMode.NoResize;
-        Width = W; Height = H;
+        Width = W * SCALE; Height = H * SCALE;
         WindowStartupLocation = WindowStartupLocation.Manual;
 
         canvas = new Canvas();
         canvas.Width = W; canvas.Height = H;
+        canvas.LayoutTransform = new ScaleTransform(SCALE, SCALE);
         Content = canvas;
 
         RadialGradientBrush fb = new RadialGradientBrush();
@@ -85,6 +98,7 @@ public class TreeWindow : Window {
 
         for (int i = 0; i < 35; i++) AddFlake(false);   // ağacın arkasındaki kar
         canvas.Children.Add(RenderTree());
+        BuildLights();
         for (int i = 0; i < 45; i++) AddFlake(true);    // ağacın önündeki kar
 
         BuildMenu();
@@ -155,6 +169,111 @@ public class TreeWindow : Window {
             Canvas.SetTop(f.E, f.Y);
             if (f.Y >= f.StopY) f.Landed = true;
         }
+
+        // LED'ler: her 12 saniyede bir efekt değişir, geçişler yumuşak
+        if (lightMode == 2) return;
+        double m = t / 12.0;
+        int cur = (int)m % 3, nxt = (cur + 1) % 3;
+        double fr = (m - Math.Floor(m)) * 12.0;
+        double bl = fr < 10.5 ? 0 : (fr - 10.5) / 1.5;
+        bl = bl * bl * (3 - 2 * bl);
+        foreach (Light l in lights) {
+            if (l.Spark > 0) l.Spark -= 0.05;
+            if (rnd.NextDouble() < 0.004) l.Spark = 1;
+            double b = Mode(cur, l) * (1 - bl) + Mode(nxt, l) * bl;
+            l.Halo.Opacity = b * l.Depth;
+            l.Core.Opacity = (0.45 + 0.55 * b) * l.Depth;
+        }
+    }
+
+    double Mode(int m, Light l) {
+        if (m == 0) return 0.72 + 0.28 * Math.Sin(t * l.Speed + l.Phase);              // yumuşak parıltı
+        if (m == 1) { double w = 0.5 + 0.5 * Math.Sin(t * 2.6 - l.Idx * 0.42); return 0.2 + 0.8 * w * w; } // dalga
+        return 0.45 + 0.55 * Math.Max(0, l.Spark);                                       // pırıltı
+    }
+
+    // ---------- LED dizisi ----------
+    // Ağacın etrafında yukarıdan aşağı dönen sarmal; ışıklar eşit aralıklı
+    static List<GP> Garland() {
+        List<GP> res = new List<GP>();
+        double turns = 5.25, y1 = TopY + 16, y2 = BaseY + 6;
+        double acc = 0, spacing = 8.5, px = 0, py = 0, pz = 0;
+        int N = 1500;
+        for (int i = 0; i <= N; i++) {
+            double u = (double)i / N;
+            double y = y1 + (y2 - y1) * u;
+            double fh = (y - TopY) / (BaseY - TopY);
+            double r = (5 + 66 * Math.Pow(fh, 0.92)) * 0.78;
+            double th = u * turns * 2 * Math.PI + 0.6;
+            double x = r * Math.Sin(th), z = r * Math.Cos(th);
+            if (i > 0) acc += Math.Sqrt((x - px) * (x - px) + (y - py) * (y - py) + (z - pz) * (z - pz));
+            px = x; py = y; pz = z;
+            GP g;
+            g.X = CX + x; g.Y = y + 0.12 * z; g.Depth = Math.Cos(th); g.IsLight = false;
+            if (acc >= spacing) { acc -= spacing; g.IsLight = true; }
+            res.Add(g);
+        }
+        return res;
+    }
+
+    static Color WarmColor(int i) {
+        return Color.FromRgb(255, (byte)(188 + (i * 37) % 28), (byte)(105 + (i * 53) % 40));
+    }
+
+    static Brush HaloBrush(Color c) {
+        RadialGradientBrush b = new RadialGradientBrush();
+        b.GradientStops.Add(new GradientStop(Color.FromArgb(190, c.R, c.G, c.B), 0));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb(70, c.R, c.G, c.B), 0.35));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1));
+        b.Freeze();
+        return b;
+    }
+
+    static Brush CoreBrush(Color c) {
+        RadialGradientBrush b = new RadialGradientBrush();
+        b.GradientStops.Add(new GradientStop(Colors.White, 0));
+        b.GradientStops.Add(new GradientStop(c, 0.7));
+        b.GradientStops.Add(new GradientStop(Color.FromArgb(160, c.R, c.G, c.B), 1));
+        b.Freeze();
+        return b;
+    }
+
+    static Color LightColor(int mode, int idx) {
+        return mode == 1 ? MultiColors[idx % MultiColors.Length] : WarmColor(idx);
+    }
+
+    void BuildLights() {
+        int idx = 0;
+        foreach (GP g in Garland()) {
+            if (!g.IsLight) continue;
+            idx++;
+            if (g.Depth < 0.12) continue;   // ağacın arkasında kalanlar görünmez
+            Light l = new Light();
+            l.Idx = idx;
+            l.Depth = 0.55 + 0.45 * g.Depth;
+            l.Phase = rnd.NextDouble() * Math.PI * 2;
+            l.Speed = 0.8 + rnd.NextDouble() * 1.6;
+            l.Halo = new Ellipse(); l.Halo.Width = 13; l.Halo.Height = 13; l.Halo.IsHitTestVisible = false;
+            l.Core = new Ellipse(); l.Core.Width = 3; l.Core.Height = 3; l.Core.IsHitTestVisible = false;
+            Canvas.SetLeft(l.Halo, g.X - 6.5); Canvas.SetTop(l.Halo, g.Y - 6.5);
+            Canvas.SetLeft(l.Core, g.X - 1.5); Canvas.SetTop(l.Core, g.Y - 1.5);
+            canvas.Children.Add(l.Halo);
+            canvas.Children.Add(l.Core);
+            lights.Add(l);
+        }
+        ApplyLights();
+    }
+
+    void ApplyLights() {
+        foreach (Light l in lights) {
+            Color c = LightColor(lightMode, l.Idx);
+            l.Halo.Fill = HaloBrush(c);
+            l.Core.Fill = CoreBrush(c);
+            Visibility v = lightMode == 2 ? Visibility.Hidden : Visibility.Visible;
+            l.Halo.Visibility = v; l.Core.Visibility = v;
+        }
+        if (lightItems != null)
+            for (int i = 0; i < lightItems.Length; i++) lightItems[i].IsChecked = (i == lightMode);
     }
 
     // ---------- Ağaç (bir kez çizilip resme dönüştürülür) ----------
@@ -238,6 +357,14 @@ public class TreeWindow : Window {
             Branch(dc, y0, -0.3 - tr.NextDouble() * 0.1, maxHalf * 0.5, 1, fh, true, 0.85);
             Branch(dc, y0,  0.3 + tr.NextDouble() * 0.1, maxHalf * 0.5, 1, fh, true, 0.85);
         }
+
+        // LED dizisinin ince kablosu (yalnızca ön yüz)
+        List<GP> gp = Garland();
+        Pen wire = new Pen(Frozen(new SolidColorBrush(Color.FromArgb(190, 20, 28, 20))), 0.55);
+        wire.Freeze();
+        for (int i = 1; i < gp.Count; i++)
+            if (gp[i].Depth > 0.05 && gp[i - 1].Depth > 0.05)
+                dc.DrawLine(wire, new Point(gp[i - 1].X, gp[i - 1].Y), new Point(gp[i].X, gp[i].Y));
 
         // Tepe filizi ve üstündeki kar
         for (int k = 0; k < 14; k++) {
@@ -324,6 +451,22 @@ public class TreeWindow : Window {
         close.Header = "Kapat";
         close.Click += delegate { Close(); };
 
+        MenuItem lightMenu = new MenuItem();
+        lightMenu.Header = "Işıklar";
+        string[] names = { "Sıcak beyaz", "Renkli", "Kapalı" };
+        lightItems = new MenuItem[names.Length];
+        for (int i = 0; i < names.Length; i++) {
+            MenuItem it = new MenuItem();
+            it.Header = names[i];
+            it.IsCheckable = true;
+            it.IsChecked = (i == lightMode);
+            int mode = i;
+            it.Click += delegate { lightMode = mode; ApplyLights(); SaveSettings(); };
+            lightItems[i] = it;
+            lightMenu.Items.Add(it);
+        }
+
+        m.Items.Add(lightMenu);
         m.Items.Add(topItem);
         m.Items.Add(startItem);
         m.Items.Add(new Separator());
@@ -354,8 +497,9 @@ public class TreeWindow : Window {
 
     void LoadSettings() {
         Rect wa = SystemParameters.WorkArea;
-        Left = wa.Right - W - 30;
-        Top = wa.Bottom - H;
+        double ww = W * SCALE, wh = H * SCALE;
+        Left = wa.Right - ww - 30;
+        Top = wa.Bottom - wh;
         try {
             if (!File.Exists(settingsFile)) return;
             string[] p = File.ReadAllText(settingsFile).Trim().Split(';');
@@ -363,10 +507,12 @@ public class TreeWindow : Window {
             double tp = double.Parse(p[1], CultureInfo.InvariantCulture);
             double vl = SystemParameters.VirtualScreenLeft, vt = SystemParameters.VirtualScreenTop;
             double vw = SystemParameters.VirtualScreenWidth, vh = SystemParameters.VirtualScreenHeight;
-            if (l > vl - W / 2 && l < vl + vw - W / 2 && tp > vt - H / 2 && tp < vt + vh - H / 2) {
+            if (l > vl - ww / 2 && l < vl + vw - ww / 2 && tp > vt - wh / 2 && tp < vt + vh - wh / 2) {
                 Left = l; Top = tp;
             }
             if (p.Length > 2 && p[2] == "1") { Topmost = true; topItem.IsChecked = true; }
+            int lm;
+            if (p.Length > 3 && int.TryParse(p[3], out lm) && lm >= 0 && lm <= 2) { lightMode = lm; ApplyLights(); }
         } catch {}
     }
 
@@ -375,7 +521,7 @@ public class TreeWindow : Window {
             File.WriteAllText(settingsFile,
                 Left.ToString(CultureInfo.InvariantCulture) + ";" +
                 Top.ToString(CultureInfo.InvariantCulture) + ";" +
-                (Topmost ? "1" : "0"));
+                (Topmost ? "1" : "0") + ";" + lightMode);
         } catch {}
     }
 
@@ -392,12 +538,23 @@ public class TreeWindow : Window {
     }
 
     // Önizleme için: ağacın resmini PNG olarak kaydeder
-    public static void SavePreview(string path) {
+    public static void SavePreview(string path, int mode) {
         TreeWindow w = new TreeWindow("");
         DrawingVisual dv = new DrawingVisual();
         using (DrawingContext dc = dv.RenderOpen()) {
             dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(40, 60, 90)), null, new Rect(0, 0, W, H));
             w.DrawTree(dc);
+            int idx = 0;
+            foreach (GP g in Garland()) {
+                if (!g.IsLight) continue;
+                idx++;
+                if (g.Depth < 0.12) continue;
+                Color c = LightColor(mode, idx);
+                dc.PushOpacity(0.55 + 0.45 * g.Depth);
+                dc.DrawEllipse(HaloBrush(c), null, new Point(g.X, g.Y), 6.5, 6.5);
+                dc.DrawEllipse(CoreBrush(c), null, new Point(g.X, g.Y), 1.5, 1.5);
+                dc.Pop();
+            }
         }
         RenderTargetBitmap bmp = new RenderTargetBitmap((int)(W * 3), (int)(H * 3), 288, 288, PixelFormats.Pbgra32);
         bmp.Render(dv);
@@ -410,8 +567,8 @@ public class TreeWindow : Window {
 '@
 
     Add-Type -TypeDefinition $code -ReferencedAssemblies $refs
-    if ($args.Count -ge 2 -and $args[0] -eq '-onizleme') {
-        [KarliCam.TreeWindow]::SavePreview($args[1])
+    if ($args.Count -ge 3 -and $args[0] -eq '-onizleme') {
+        [KarliCam.TreeWindow]::SavePreview($args[1], [int]$args[2])
     } else {
         [KarliCam.TreeWindow]::Run($launcher)
     }
